@@ -70,7 +70,13 @@ This setting applies to programs launched from that PowerShell session. For Star
 
 ## Update or remove
 
+This source checkout adds **Check for updates…** to the dashboard menu. It shows the installed version and checks the latest stable public GitHub release only when you select it. No usage records, logs or local source paths are sent. When this copy is newer than the release, it reports that instead of offering a downgrade.
+
+For an installed copy, the download action opens the published installer in your browser; a portable copy opens the portable ZIP. A missing matching package directs you to the release page. TokenLens does not download in the background, replace its files or run setup for you. Store or provider-managed copies instead direct you to update through the supplying Store or provider.
+
 Close the dashboard, choose **Quit tray** and let any scan finish. Run the new installer to upgrade. Setup remembers the existing sign-in shortcut. To update a portable copy, unpack the new version into a fresh folder.
+
+The published **1.1.0 packages do not include the update menu**. Users of 1.1.0 need to download and install a newer release manually once to gain it. No new release containing this feature has been published yet; the links and checksums in this guide remain for 1.1.0. Verify a newer package against that release’s own checksums and [build attestation](#verify-a-newer-github-build), rather than the 1.1.0 hashes above.
 
 To uninstall, open **Settings → Apps**, find **TokenLens** and choose **Uninstall**. For a portable copy, remove the unpacked folder. Both approaches keep `%LOCALAPPDATA%\TokenLens\tokenlens.db` and `%LOCALAPPDATA%\TokenLens\appearance`. The cache can contain history that is no longer available in the original logs.
 

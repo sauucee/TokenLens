@@ -178,6 +178,71 @@ each:
   **11** reasoning > input — a subset relation is arithmetically impossible
   for those rows, so the five counters are independent and all five are summed.
 
+## 5. Claude Code — source: `~/.claude/projects/*/*.jsonl` transcripts
+
+Per-request usage on `type: "assistant"` lines:
+
+```json
+{"type":"assistant","sessionId":"…","timestamp":"2026-12-23T21:19:04.298Z",
+ "requestedModel":"…","message":{"model":"…","usage":{…}}}
+```
+
+| usage key | maps to | note |
+|---|---|---|
+| `input_tokens` | input | NET of cache — not subtracted |
+| `output_tokens` | output | |
+| `cache_read_input_tokens` | cache_read | |
+| `cache_creation_input_tokens` | cache_write | when the granular keys are absent |
+| `claude_cache_creation_1_h_tokens` + `claude_cache_creation_5_m_tokens` | cache_write | summed; some proxies emit these alongside a zeroed `cache_creation_input_tokens` |
+| `output_tokens_details.reasoning_tokens` | reasoning | recorded, **never added** to total |
+
+- Day attribution: assistant line timestamp (ISO-8601, converted to local time).
+- Session id: top-level `sessionId` (fallback `session_id`); model: `message.model`
+  (fallback top-level `requestedModel`).
+- Lines whose usage totals zero are skipped (a transcript has many: an
+  assistant line is written before its usage is filled in).
+- Compaction: Claude Code rewrites old transcripts, so compacted requests are
+  physically gone. A stateless replace then drops those days from the cache —
+  documented, same stance as Codex's deleted logs.
+- Observed on this machine (4 transcripts): 88 counted events, 153 usage-bearing
+  assistant lines in the largest transcript, 84 aggregated rows after zero-total
+  lines are skipped.
+
+## 6. DeepSeek Harness — source: `~/.dsh/sessions/*/*/session.v*.jsonl.zstd`
+
+A single zstd frame of JSONL, each line `{type, seq, time (epoch ms), data}`.
+
+| line type | carries |
+|---|---|
+| `session` | top-level `id`, `createdAt`, `cwd`, `version` |
+| `assistant/message` | `data.usage` = {`inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `totalTokens`} |
+| `request/header` | `data.header.config` = {`provider`, `model`, …} |
+| `model/selection` | `data` = {`provider`, `model`} |
+| `assistant/attempt`, `llm/retry`, `session/title-llm-request` | no countable usage (title generation records no token counters) |
+
+- `inputTokens` is NET; cache read/write are separate counters; **no reasoning
+  counter exists** (reasoning is inside output).
+- Total is the sum of the four counters. `totalTokens` is recorded but if it
+  disagrees with the sum, the sum wins and a `total_mismatch` anomaly is bumped.
+- The model is **not** on the message: walk lines in `seq` order and let
+  `request/header.config.model` / `model/selection.model` set the current model;
+  attribute each usage event to the last seen value, `(unknown)` if none.
+- Day attribution: `assistant/message` line `time` (epoch ms).
+- Only zstd files under `sessions/` are source data; `storages/`,
+  `cache/session-search/*.sqlite`, attachments and skills are ignored.
+- zstd support: `compression.zstd` (Python 3.14+) or the `zstandard` package,
+  imported lazily; neither available → `SchemaError` for that source only.
+- Observed on this machine (10 sessions): 71 counted events, 6 models across
+  three days (2026-12-28 → 12-30).
+
+## 7. Cross-agent identity checks (measured, not assumed)
+
+For both new agents on real data: `total == input + output + cache_read +
+cache_write` on every row (0 violations), and the sum of the daily `usage` rows
+equals the `usage_hour` and `usage_minute` bucket sums exactly. Claude's
+reasoning column never exceeds output (0 rows), consistent with reasoning being
+a subset of output.
+
 ## Cross-agent summary
 
 | Agent    | Source (table)            | input        | output      | cache_read | cache_write        | reasoning   | total (what TokenLens sums) |

@@ -7,6 +7,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -64,6 +65,35 @@ def check_package(pid, expected):
         api.kernel.CloseHandle(handle)
 
 
+def check_tls(bundle, home, run):
+    # Run the real bundled Python, rather than the external test interpreter.
+    # A junction needs no elevation and leaves the tested app files untouched.
+    probe = home / 'TLS probe'
+    probe.mkdir()
+    host = probe / 'tokenlens-cli.exe'
+    shutil.copyfile(bundle / host.name, host)
+    (probe / 'start.py').write_text(f'''
+import json
+from pathlib import Path
+import ssl
+import sys
+sys.path.insert(0, {str(bundle)!r})
+from tl import updates
+runtime = Path({str(bundle / 'runtime')!r}).resolve()
+assert Path(ssl._ssl.__file__).resolve().is_relative_to(runtime)
+context = ssl.create_default_context()
+assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+assert context.cert_store_stats()['x509_ca'] > 0, 'Bundled Python has no trusted TLS roots'
+print(json.dumps(context.cert_store_stats()))
+''', encoding='utf-8')
+    runtime = probe / 'runtime'
+    run('cmd', '/d', '/c', 'mklink', '/J', runtime, bundle / 'runtime')
+    try:
+        assert json.loads(run(host))['x509_ca'] > 0
+    finally:
+        runtime.rmdir()  # Remove only the junction, never its target.
+
+
 def check(bundle, home, package_full_name=None):
     gui, cli = bundle / 'TokenLens.exe', bundle / 'tokenlens-cli.exe'
     local = home / 'Local data #1'
@@ -83,6 +113,9 @@ def check(bundle, home, package_full_name=None):
 
     def status():
         return json.loads(run(cli, 'status', '--json', '--details'))
+
+    if package_full_name is None:
+        check_tls(bundle, home, run)
 
     def scanned(total):
         # The asynchronous first scan can still be creating the schema.

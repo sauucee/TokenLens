@@ -29,6 +29,49 @@ class TestDesktopLaunch(unittest.TestCase):
                 ui.launch.assert_called_once_with(None, days=7, agent='codex')
 
 
+class TestUnknownDateAudit(TlTest):
+    def seed(self, *, hours=None, minutes=None, unknown_total=9):
+        self.cache.replace_usage('cline', '/editor', {
+            ('undated', '(unknown)', '(unknown)'): (7, 2, 0, 0, 0, unknown_total, 1),
+            ('dated', 'model', '2026-04-01'): (10, 2, 0, 0, 0, 12, 1),
+        }, hours=hours, minutes=minutes)
+
+    def audit(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            result = dashboard.audit(self.cache.path)
+        return result, output.getvalue()
+
+    def test_undated_totals_do_not_require_invented_time_buckets(self):
+        self.seed(hours={'2026-04-01T12': (12, 1)},
+                  minutes={'2026-04-01T12:34': (12, 1)})
+        result, output = self.audit()
+        self.assertEqual(result, 0, output)
+        self.assertIn('audit: all PASS', output)
+
+    def test_undated_totals_still_require_consistent_counters(self):
+        self.seed(hours={'2026-04-01T12': (12, 1)},
+                  minutes={'2026-04-01T12:34': (12, 1)}, unknown_total=10)
+        result, output = self.audit()
+        self.assertEqual(result, 1)
+        self.assertIn('FAIL  Rows with inconsistent counters', output)
+
+    def test_undated_totals_do_not_hide_missing_dated_buckets(self):
+        self.seed()
+        result, output = self.audit()
+        self.assertEqual(result, 1)
+        for bucket in ('hour', 'minute'):
+            self.assertIn(f'FAIL  Source days with inconsistent {bucket} totals', output)
+
+    def test_undated_totals_do_not_hide_orphan_buckets(self):
+        self.seed(hours={'2026-04-01T12': (12, 1), '2026-04-02T12': (9, 1)},
+                  minutes={'2026-04-01T12:34': (12, 1), '2026-04-02T12:34': (9, 1)})
+        result, output = self.audit()
+        self.assertEqual(result, 1)
+        for bucket in ('hour', 'minute'):
+            self.assertIn(f'FAIL  Source days with inconsistent {bucket} totals', output)
+
+
 class TestReports(TlTest):
     def setUp(self):
         super().setUp()

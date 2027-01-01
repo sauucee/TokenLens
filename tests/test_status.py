@@ -124,6 +124,35 @@ class TestStatus(TlTest):
         self.assertNotIn("dialog-warning", argos.splitlines()[0])
         self.assertNotIn("STALE", argos)
 
+    def test_directory_sources_use_scan_age_without_walking_or_reading(self):
+        roots = {
+            'pi': Path(self.home) / '.pi' / 'agent' / 'sessions',
+            'sdk': Path(self.home) / '.local' / 'share' / 'tokenlens' / 'imports',
+        }
+        for agent, root in roots.items():
+            root.mkdir(parents=True)
+            (root / 'invalid.jsonl').write_text('not a usage record')
+            # The stored fingerprint describes the recursive inventory, so
+            # comparing it to the directory stat would falsely mark it changed.
+            # Scans store canonical Windows paths, including expanded temp
+            # directory aliases; register the fixture with the same identity.
+            self.cache.mark_source(agent, os.path.realpath(root), 123, 456, 1)
+        boom = AssertionError('cache-only status enumerated or read usage logs')
+        with mock.patch('os.walk', side_effect=boom), \
+                mock.patch('builtins.open', side_effect=boom):
+            payload = json.loads(self.run_status('--json'))
+        self.assertEqual(len(payload['sources']), 2)
+        self.assertEqual({s['agent']: s['state'] for s in payload['sources']},
+                         {'pi': 'fresh', 'sdk': 'fresh'})
+        self.assertFalse(payload['stale'])
+        self.cache.con.execute('UPDATE sources SET scanned_at=?', (time.time() - 900,))
+        self.cache.commit()
+        with mock.patch('os.walk', side_effect=boom), \
+                mock.patch('builtins.open', side_effect=boom):
+            payload = json.loads(self.run_status('--json'))
+        self.assertEqual({s['state'] for s in payload['sources']}, {'stale'})
+        self.assertTrue(payload['stale'])
+
     def test_stale_when_last_scan_old(self):
         self.cache.mark_source("hermes", "/fake/hermes.db", 1.0, 1, 0, "ok",
                                None)

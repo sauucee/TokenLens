@@ -284,7 +284,9 @@ class TestCodex(TlTest):
             self.assertTrue(root.samefile(paths[0]))
             with patch('tl.discover.hermes_dbs', return_value=[]), \
                     patch('tl.discover.zcode_dbs', return_value=[]), \
-                    patch('tl.discover.opencode_dbs', return_value=[]):
+                    patch('tl.discover.opencode_dbs', return_value=[]), \
+                    patch('tl.discover.claude_files', return_value=[]), \
+                    patch('tl.discover.dsh_files', return_value=[]):
                 self.cli('scan')
                 with patch('os.walk', side_effect=AssertionError('status walked rollout tree')), \
                         patch('builtins.open', side_effect=AssertionError('status opened a file')):

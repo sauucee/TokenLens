@@ -65,8 +65,13 @@ class TestDashboard(TlTest):
         self.cache.mark_source('codex', root, time.time(), 1, 2)
         self.win = DashboardWindow(self.app, self.cache.path)
         self.addCleanup(self.win.close)
+        self.addCleanup(self.close_dialog)
         self.win.present()
         self.wait(lambda: self.win.data and not self.win.loading)
+
+    def close_dialog(self):
+        if (dialog := self.win.get_visible_dialog()) is not None:
+            dialog.force_close()
 
     def resize(self, width, height):
         # GTK's Win32 backend applies a new default size when mapping the window.
@@ -399,7 +404,7 @@ class TestDashboard(TlTest):
         self.assertLessEqual(self.win.root.measure(Gtk.Orientation.HORIZONTAL, -1)[0], 350)
 
     def test_menus_reopen_and_calendar_applies_the_selected_end_date(self):
-        from gi.repository import GLib
+        from gi.repository import GLib, Gtk
         self.win._layout(1)
         for menu in (self.win.agents, self.win.dates):
             for _ in range(2):
@@ -409,7 +414,9 @@ class TestDashboard(TlTest):
                 self.wait(lambda: not menu.get_popover())
         self.win.agents.popup()
         choices = self.win.agents.get_popover().get_child()
-        choices.get_first_child().get_next_sibling().emit('clicked')
+        codex, = [item for item in self.widgets(Gtk.Button, choices)
+                  if 'Codex' in self.visible_text(item)]
+        codex.emit('clicked')
         self.wait(lambda: self.win.agent == 'codex' and not self.win.agents.get_popover())
         self.win.dates.popup()
         container = self.win.dates.get_popover().get_child()
@@ -742,3 +749,211 @@ class TestDashboard(TlTest):
             self.assertFalse(self.win.style.get_dark())
             self.win._choose_theme('System')
             self.assertEqual(preferred_theme(), Adw.ColorScheme.DEFAULT)
+
+    def update_backend(self, comparison=1, command=None):
+        from types import SimpleNamespace
+        version = {1: '1.3.0', 0: '1.2.0', -1: '1.1.0'}[comparison]
+        release = SimpleNamespace(
+            version=version, tag='v' + version, installer_url=None, portable_url=None,
+            page_url='https://github.com/sauucee/TokenLens/releases/tag/v' + version,
+            compare_installed=lambda: comparison)
+        upgrade = SimpleNamespace(
+            label='View update instructions',
+            url='https://github.com/sauucee/TokenLens/releases/tag/v1.3.0',
+            instructions='Review your local changes before updating this source checkout.',
+            command=command)
+        return SimpleNamespace(
+            RELEASES_URL='https://github.com/sauucee/TokenLens/releases',
+            UpdateError=RuntimeError, check=Mock(return_value=release),
+            upgrade_for=Mock(return_value=upgrade))
+
+    def update_button(self, text, parent=None):
+        from gi.repository import Gtk
+        matches = [item for item in self.widgets(Gtk.Button, parent)
+                   if text in self.visible_text(item)]
+        self.assertEqual(len(matches), 1, f'Expected one {text!r} button')
+        return matches[0]
+
+    def test_update_menu_checks_in_background_and_repeated_requests_share_the_dialog(self):
+        from threading import Event, get_ident
+        backend = self.update_backend()
+        release = backend.check.return_value
+        finish = Event()
+        threads = []
+        def blocked():
+            threads.append(get_ident())
+            finish.wait(5)
+            return release
+        backend.check.side_effect = blocked
+        with patch('tl.ui.updates', backend, create=True):
+            dialog = None
+            try:
+                self.win.menu.popup()
+                popover = self.win.menu.get_popover()
+                self.update_button('Check for updates…', popover).emit('clicked')
+                dialog = self.win.get_visible_dialog()
+                self.assertIsNotNone(dialog)
+                self.assertIn('Installed version: 1.2.0', self.visible_text(dialog))
+                self.assertIn('Checking latest stable release…', self.visible_text(dialog))
+                self.assertTrue(any('GitHub' in text and 'usage' in text
+                                    for text in self.visible_text(dialog)))
+                self.win.activate_action('win.check-updates', None)
+                self.assertIs(self.win.get_visible_dialog(), dialog)
+                self.win.select_page('Models')
+                self.assertEqual(self.win.page, 'Models')
+                self.assertIn('gpt-test', self.visible_text())
+                self.assertEqual(backend.check.call_count, 1)
+                self.assertEqual(len(threads), 1)
+                self.assertNotEqual(threads[0], get_ident())
+            finally:
+                finish.set()
+                if dialog is not None:
+                    self.wait(lambda: 'Latest stable version: 1.3.0' in self.visible_text(dialog))
+        self.assertIn('Update available', self.visible_text(dialog))
+
+    def test_starting_a_window_does_not_check_for_updates(self):
+        from tl.ui import DashboardWindow
+        backend = self.update_backend()
+        with patch('tl.ui.updates', backend, create=True):
+            window = DashboardWindow(self.app, self.cache.path)
+            try:
+                window.present()
+                self.wait(lambda: window.data and not window.loading)
+                backend.check.assert_not_called()
+            finally:
+                window.close()
+
+    def test_update_result_launches_upgrade_and_release_notes_and_copies_source_command(self):
+        from gi.repository import Gtk
+        backend = self.update_backend(command='git pull --ff-only')
+        launcher = Mock()
+        with patch('tl.ui.updates', backend, create=True), \
+                patch.object(Gtk.UriLauncher, 'new', return_value=launcher) as launch:
+            self.win._check_updates()
+            dialog = self.win.get_visible_dialog()
+            self.wait(lambda: 'Update available' in self.visible_text(dialog))
+            self.assertIn('Latest stable version: 1.3.0', self.visible_text(dialog))
+            self.assertIn('git pull --ff-only', self.visible_text(dialog))
+            command, = [item for item in self.widgets(Gtk.Label, dialog)
+                        if item.get_text() == 'git pull --ff-only']
+            self.assertTrue(command.get_selectable())
+            self.update_button('View update instructions', dialog).emit('clicked')
+            launch.assert_called_with('https://github.com/sauucee/TokenLens/releases/tag/v1.3.0')
+            self.assertIs(launcher.launch.call_args.args[0], self.win)
+            self.update_button('Release notes and checksums', dialog).emit('clicked')
+            self.assertEqual(launch.call_count, 2)
+            clipboard = Mock()
+            with patch.object(self.win, 'get_clipboard', return_value=clipboard):
+                self.update_button('Copy command', dialog).emit('clicked')
+                clipboard.set.assert_called_once_with('git pull --ff-only')
+
+    def test_update_current_and_newer_installed_versions_do_not_offer_a_downgrade(self):
+        from gi.repository import Gtk
+        for comparison, version, state in ((0, '1.2.0', 'TokenLens is up to date'),
+                                            (-1, '1.1.0', 'Your installed version is newer')):
+            with self.subTest(comparison=comparison):
+                backend = self.update_backend(comparison)
+                with patch('tl.ui.updates', backend, create=True):
+                    self.win._check_updates()
+                    dialog = self.win.get_visible_dialog()
+                    self.wait(lambda: state in self.visible_text(dialog))
+                    self.assertIn('Installed version: 1.2.0', self.visible_text(dialog))
+                    self.assertIn('Latest stable version: ' + version, self.visible_text(dialog))
+                    self.assertFalse(any(item.get_text() == 'View update instructions'
+                                         for item in self.widgets(Gtk.Label, dialog)))
+                    backend.upgrade_for.assert_not_called()
+                    dialog.force_close()
+                    self.wait(lambda: not self.win.get_visible_dialog())
+
+    def test_update_failures_offer_releases_and_retry_without_claiming_up_to_date(self):
+        from gi.repository import Gtk
+        for message in ('Could not reach GitHub. Check your connection and retry.',
+                        'GitHub rate limit reached. Try again later.',
+                        'GitHub returned an invalid release response.'):
+            with self.subTest(message=message):
+                backend = self.update_backend()
+                backend.check.side_effect = [RuntimeError(message), backend.check.return_value]
+                launcher = Mock()
+                with patch('tl.ui.updates', backend, create=True), \
+                        patch.object(Gtk.UriLauncher, 'new', return_value=launcher) as launch:
+                    self.win._check_updates()
+                    dialog = self.win.get_visible_dialog()
+                    self.wait(lambda: message in self.visible_text(dialog))
+                    self.assertNotIn('TokenLens is up to date', self.visible_text(dialog))
+                    self.update_button('Open Releases', dialog).emit('clicked')
+                    launch.assert_called_once_with('https://github.com/sauucee/TokenLens/releases')
+                    self.update_button('Retry', dialog).emit('clicked')
+                    self.wait(lambda: 'Update available' in self.visible_text(dialog))
+                    self.assertEqual(backend.check.call_count, 2)
+                    dialog.force_close()
+                    self.wait(lambda: not self.win.get_visible_dialog())
+
+    def test_update_browser_failure_is_reported(self):
+        from gi.repository import GLib, Gtk
+        backend = self.update_backend()
+        launcher = Mock()
+        launcher.launch_finish.side_effect = GLib.Error('Browser unavailable')
+        with patch('tl.ui.updates', backend, create=True), \
+                patch.object(Gtk.UriLauncher, 'new', return_value=launcher), \
+                patch.object(self.win, 'notify_user') as notify:
+            self.win._check_updates()
+            dialog = self.win.get_visible_dialog()
+            self.wait(lambda: 'Update available' in self.visible_text(dialog))
+            self.update_button('View update instructions', dialog).emit('clicked')
+            callback = launcher.launch.call_args.args[2]
+            callback(launcher, object())
+            notify.assert_called_once_with('Could not open your browser. Try again or open GitHub Releases manually.')
+
+    def test_closing_and_reopening_update_dialog_reuses_pending_check(self):
+        from threading import Event
+        backend = self.update_backend()
+        release = backend.check.return_value
+        finish = Event()
+        backend.check.side_effect = lambda: (finish.wait(5), release)[1]
+        with patch('tl.ui.updates', backend, create=True):
+            try:
+                self.win._check_updates()
+                first = self.win.get_visible_dialog()
+                first.force_close()
+                self.wait(lambda: not self.win.get_visible_dialog())
+                self.win._check_updates()
+                second = self.win.get_visible_dialog()
+                self.assertIsNot(first, second)
+                self.assertIn('Checking latest stable release…', self.visible_text(second))
+                self.assertEqual(backend.check.call_count, 1)
+            finally:
+                finish.set()
+                self.wait(lambda: 'Update available' in self.visible_text(second))
+
+    def test_closing_window_during_update_ignores_pending_completion_and_releases_window(self):
+        import gc
+        import weakref
+        from threading import Event
+        from tl.ui import DashboardWindow
+        backend = self.update_backend()
+        release = backend.check.return_value
+        finish = Event()
+        done = Event()
+        def blocked():
+            finish.wait(5)
+            done.set()
+            return release
+        backend.check.side_effect = blocked
+        with patch('tl.ui.updates', backend, create=True):
+            window = DashboardWindow(self.app, self.cache.path)
+            try:
+                window.present()
+                self.wait(lambda: window.data and not window.loading)
+                window._check_updates()
+                ref = weakref.ref(window)
+                # Adw first dismisses the active dialog, then closes its window.
+                window.close()
+                self.wait(lambda: not window.get_visible_dialog())
+                window.close()
+                del window
+                self.wait(lambda: len(self.app.get_windows()) == 1)
+                gc.collect()
+                self.assertIsNone(ref())
+            finally:
+                finish.set()
+                self.wait(done.is_set)

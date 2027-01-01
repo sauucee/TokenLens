@@ -4,6 +4,8 @@ Agent DBs are opened with mode=ro and a short busy timeout so the live
 Hermes gateway (WAL) is never blocked or disturbed.
 """
 import os
+import hashlib
+import stat
 import sqlite3
 import sys
 
@@ -39,3 +41,29 @@ def file_state(path):
     except FileNotFoundError:
         return st.st_mtime, st.st_size
     return max(st.st_mtime, wal.st_mtime), st.st_size + wal.st_size
+
+
+def directory_state(path):
+    """Fingerprint the recursive JSONL inventory, including file removals."""
+    if not stat.S_ISDIR(os.stat(path).st_mode):
+        raise NotADirectoryError(path)
+    digest = hashlib.sha256()
+    size = 0
+    def failed(error):
+        raise error
+    for directory, dirs, files in os.walk(path, onerror=failed):
+        dirs[:] = sorted(d for d in dirs if not d.startswith('.') and
+                         not os.path.islink(os.path.join(directory, d)))
+        for name in sorted(files):
+            if (name.startswith('.') or not name.endswith('.jsonl') or
+                    os.path.islink(os.path.join(directory, name))):
+                continue
+            full = os.path.join(directory, name)
+            st = os.stat(full)
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            entry = (os.path.relpath(full, path), st.st_mtime_ns, st.st_size)
+            digest.update(repr(entry).encode('utf-8', errors='surrogatepass'))
+            size += st.st_size
+    # 52 bits round-trip exactly through the source registry's REAL column.
+    return int(digest.hexdigest()[:13], 16), size

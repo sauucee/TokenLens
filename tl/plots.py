@@ -16,6 +16,9 @@ DARK = {
     'plate': '#242529', 'selected': '#3a3b41', 'accent': '#6cdbb8', 'active': '#263e38',
     'warning': '#ffbc79', 'plot': '#60d6ac', 'prior': '#a2a6b8', 'empty': '#343639',
     'hermes': '#959eff', 'codex': '#60d6ac', 'zcode': '#f4b870', 'opencode': '#db93c1',
+    'claude': '#d9a05b', 'deepseek': '#6f9cf2',
+    'gemini': '#80aaff', 'qwen': '#b69cf7', 'pi': '#f19c9c', 'goose': '#b8cb7c',
+    'continue': '#69cbd2', 'cline': '#d2b99b', 'roo': '#e59fc6', 'sdk': '#a4b3c9',
     'input': '#a79af4', 'cache_read': '#68d3b2', 'cache_write': '#729edf', 'output': '#eeb478',
 }
 LIGHT = {
@@ -24,6 +27,9 @@ LIGHT = {
     'plate': '#f1f2f4', 'selected': '#ffffff', 'accent': '#00765d', 'active': '#d8efe7',
     'warning': '#a55512', 'plot': '#078664', 'prior': '#80859c', 'empty': '#e4e6e9',
     'hermes': '#6874db', 'codex': '#149774', 'zcode': '#d48224', 'opencode': '#bc5998',
+    'claude': '#b07330', 'deepseek': '#3b6bd6',
+    'gemini': '#396cc8', 'qwen': '#8056c4', 'pi': '#b94747', 'goose': '#6b7e2c',
+    'continue': '#227f87', 'cline': '#8a6742', 'roo': '#a64e81', 'sdk': '#5c708b',
     'input': '#8372ce', 'cache_read': '#159771', 'cache_write': '#5284d5', 'output': '#db8a34',
 }
 

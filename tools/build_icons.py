@@ -22,6 +22,16 @@ AGENTS = {
     "hermes": {"hints": ("hermes",)},
     "opencode": {"hints": ("opencode",)},
     "zcode": {"hints": ("zcode",)},
+    "claude": {"hints": ("claude",)},
+    "deepseek": {"hints": ("deepseek", "deepai", "dsh")},
+    "gemini": {"hints": ("gemini",)},
+    "qwen": {"hints": ("qwen",)},
+    "pi": {"hints": ("pi-coding-agent",)},
+    "goose": {"hints": ("goose",)},
+    "continue": {"hints": ("continue",)},
+    "cline": {"hints": ("cline",)},
+    "roo": {"hints": ("roo-code", "roo-cline")},
+    "sdk": {"hints": ()},
 }
 
 DESKTOP_DIRS = [
@@ -37,9 +47,61 @@ INSTALL_DIRS = {
     "hermes": os.path.join(HOME, ".hermes"),
     "opencode": os.path.join(HOME, ".opencode"),
     "zcode": os.path.join(HOME, ".zcode"),
+    "claude": os.path.join(HOME, ".claude"),
+    "deepseek": os.path.join(HOME, ".dsh"),
 }
+
+# No local artwork exists for these agents on every machine; a monogram keeps
+# the dashboard, panel and desktop installer complete without copying a
+# third-party logo. Colours follow the agent's palette entry.
+FALLBACKS = {
+    "claude": ("CC", (217, 160, 91)),
+    "deepseek": ("DS", (111, 156, 242)),
+    "gemini": ("GM", (128, 170, 255)),
+    "qwen": ("QW", (182, 156, 247)),
+    "pi": ("PI", (241, 156, 156)),
+    "goose": ("GS", (184, 203, 124)),
+    "continue": ("CO", (105, 203, 210)),
+    "cline": ("CL", (210, 185, 155)),
+    "roo": ("RO", (229, 159, 198)),
+    "sdk": ("SD", (164, 179, 201)),
+}
+
+
+def fallback_icon(agent):
+    """32x32 PNG bytes with a two-letter monogram on a solid disc."""
+    from PIL import ImageDraw, ImageFont
+    label, rgb = FALLBACKS[agent]
+    img = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.ellipse([0, 0, SIZE - 1, SIZE - 1], fill=rgb + (255,))
+    font = ImageFont.load_default()
+    left, top, right, bottom = draw.textbbox((0, 0), label, font=font)
+    draw.text(((SIZE - (right - left)) / 2 - left,
+               (SIZE - (bottom - top)) / 2 - top), label, font=font,
+              fill=(20, 20, 24, 255))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue(), (SIZE, SIZE)
 SKIP_PARTS = {"node_modules", ".git", "cache", "pruned", "backups",
               "chromium-1208", "chromium-1248", "chromium-1254"}
+
+# Bundled artwork for agents whose own install ships no icon. Checked before
+# desktop themes and install dirs; provenance is recorded in tl/icons.py.
+# claude.png is the official Claude mark (claude.ai/favicon.svg, 2027-01-01),
+# rasterized at 256 px with ImageMagick; claude.svg is kept beside it as the
+# original vector so the raster can be regenerated.
+BUNDLED = {
+    "claude": os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "icons", "claude.png"),
+}
+
+
+def find_bundled(agent):
+    path = BUNDLED.get(agent)
+    if path and os.path.isfile(path):
+        return path
+    return None
 
 
 def desktop_icons():
@@ -161,6 +223,18 @@ def main():
             if src:
                 via = f"install-dir scan of {INSTALL_DIRS[agent]}"
         if src is None:
+            src = find_bundled(agent)
+            if src:
+                via = f"bundled tools/icons/{os.path.basename(src)}"
+        if src is None:
+            if agent in FALLBACKS:
+                data, original = fallback_icon(agent)
+                icons[agent] = base64.b64encode(data).decode("ascii")
+                provenance[agent] = (
+                    f"generated {FALLBACKS[agent][0]} monogram (32x32, "
+                    f"{len(data)} B) via tools/build_icons.py fallback")
+                print(f"  {agent}: {provenance[agent]}")
+                continue
             looked.append(
                 f"{agent}: looked in {DESKTOP_DIRS}, {ICON_ROOTS}, "
                 f"{INSTALL_DIRS.get(agent, 'desktop icons only')} — no logo found")

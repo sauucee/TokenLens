@@ -10,7 +10,7 @@ import time
 from contextlib import contextmanager, nullcontext
 from .db import readonly_uri
 
-SCHEMA_VERSION = "3"
+SCHEMA_VERSION = "4"
 
 
 class Cache:
@@ -90,6 +90,15 @@ class Cache:
                 mtime_ns INTEGER NOT NULL, size INTEGER NOT NULL,
                 last_ts REAL, events INTEGER NOT NULL, checkpoint TEXT,
                 PRIMARY KEY(root, path));
+            CREATE TABLE IF NOT EXISTS import_events(
+                source TEXT NOT NULL, harness TEXT NOT NULL,
+                event_id TEXT NOT NULL, timestamp REAL NOT NULL,
+                provider_total INTEGER, missing_counters TEXT NOT NULL,
+                PRIMARY KEY(source, harness, event_id));
+            CREATE TABLE IF NOT EXISTS provider_usage(
+                agent TEXT NOT NULL, source TEXT NOT NULL,
+                event_id TEXT NOT NULL, provider_total INTEGER NOT NULL,
+                PRIMARY KEY(agent, source, event_id));
         """)
         # Serialize upgrades with a simultaneous manual or scheduled scan.
         self.con.execute('BEGIN IMMEDIATE')
@@ -104,7 +113,7 @@ class Cache:
             # its first subsequent change, without rescanning old sessions.
             if 'checkpoint' not in {r[1] for r in self.con.execute('PRAGMA table_info(codex_files)')}:
                 self.con.execute('ALTER TABLE codex_files ADD COLUMN checkpoint TEXT')
-        if not version or version in (('1',), ('2',)):
+        if not version or version in (('1',), ('2',), ('3',)):
             self.con.execute(
                 "INSERT OR REPLACE INTO meta(key, value) VALUES('schema_version', ?)",
                 (SCHEMA_VERSION,))
@@ -325,10 +334,11 @@ class Cache:
 
     # --- window/history queries (all SQLite SUM/GROUP BY) -------------------
     def history(self):
-        """(agent, min_day, max_day, distinct_days, rows) per agent."""
+        """(agent, min_day, max_day, distinct_days, rows) for dated usage."""
         return self.con.execute(
             "SELECT agent, MIN(day), MAX(day), COUNT(DISTINCT day), COUNT(*)"
-            " FROM usage WHERE total>0 GROUP BY agent ORDER BY agent").fetchall()
+            " FROM usage WHERE total>0 AND day BETWEEN '0001-01-01' AND '9999-12-31'"
+            " GROUP BY agent ORDER BY agent").fetchall()
 
     def window_totals(self, start_day, end_day):
         """(total, sessions) for an inclusive day range."""
@@ -373,11 +383,15 @@ class Cache:
             for days, column in ((7, 1), (30, 2))
         }
 
-    def top_sessions(self, limit, start_day='0001-01-01', end_day='9999-12-31'):
+    def top_sessions(self, limit, start_day='', end_day='9999-12-31'):
         """Rank whole sessions. Label each with its highest-usage model."""
         return self.con.execute('''
             WITH models AS (
-                SELECT agent, session_id, model, MIN(day) AS first, MAX(day) AS last,
+                SELECT agent, session_id, model,
+                       MIN(CASE WHEN day BETWEEN '0001-01-01' AND '9999-12-31'
+                                THEN day END) AS first,
+                       MAX(CASE WHEN day BETWEEN '0001-01-01' AND '9999-12-31'
+                                THEN day END) AS last,
                        SUM(input) AS i, SUM(output) AS o, SUM(cache_read) AS cr,
                        SUM(cache_write) AS cw, SUM(reasoning) AS r, SUM(total) AS amount,
                        ROW_NUMBER() OVER (PARTITION BY agent, session_id
@@ -386,7 +400,8 @@ class Cache:
                 GROUP BY agent, session_id, model
             )
             SELECT agent, session_id, MAX(CASE WHEN pos=1 THEN model END),
-                   MIN(first), MAX(last), SUM(i), SUM(o), SUM(cr), SUM(cw), SUM(r), SUM(amount)
+                   COALESCE(MIN(first), '(unknown)'), COALESCE(MAX(last), '(unknown)'),
+                   SUM(i), SUM(o), SUM(cr), SUM(cw), SUM(r), SUM(amount)
             FROM models GROUP BY agent, session_id
             ORDER BY SUM(amount) DESC, MAX(last) DESC, agent, session_id LIMIT ?
         ''', (start_day, end_day, limit)).fetchall()
@@ -483,13 +498,15 @@ class Cache:
         return (*rows[0][:3], rows[0][-1]) if rows else None
 
     def record_day(self):
-        """(day, total) — biggest day over ALL cached history, or None."""
+        """(day, total) — biggest dated day over cached history, or None."""
         return self.con.execute(
-            "SELECT day, SUM(total) FROM usage GROUP BY day"
+            "SELECT day, SUM(total) FROM usage"
+            " WHERE day BETWEEN '0001-01-01' AND '9999-12-31' GROUP BY day"
             " ORDER BY SUM(total) DESC LIMIT 1").fetchone()
 
     def daily_totals_all(self):
         """[(day, total)] over all history, chronological — streaks/recap."""
         return self.con.execute(
-            "SELECT day, SUM(total) FROM usage GROUP BY day ORDER BY day"
+            "SELECT day, SUM(total) FROM usage"
+            " WHERE day BETWEEN '0001-01-01' AND '9999-12-31' GROUP BY day ORDER BY day"
         ).fetchall()

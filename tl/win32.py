@@ -10,7 +10,8 @@ from .cli import cache_path
 # Two small integers identify the selected view. No file names, command lines
 # or pointers are accepted from another process.
 OPEN, REFRESH, NOTIFY, DONE = range(0x8001, 0x8005)  # WM_APP + 1 … 4
-AGENTS = (None, 'codex', 'hermes', 'opencode', 'zcode')
+AGENTS = (None, 'codex', 'hermes', 'opencode', 'zcode', 'claude', 'deepseek',
+          'gemini', 'qwen', 'pi', 'goose', 'continue', 'cline', 'roo', 'sdk')
 WM_CLOSE, WM_ENDSESSION, WM_TIMER = 0x10, 0x16, 0x113
 HWND, UINT, WPARAM, LPARAM = W.HWND, W.UINT, W.WPARAM, W.LPARAM
 WNDPROC = C.WINFUNCTYPE(LPARAM, HWND, UINT, WPARAM, LPARAM)

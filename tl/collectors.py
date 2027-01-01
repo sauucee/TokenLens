@@ -8,14 +8,16 @@ Accounting rules and their proof live in FINDINGS.md:
 - opencode:  session_v2 / legacy session table; cumulative per session ->
              delta tracking; all five counters independent (reasoning added).
 """
+import io
 import json
+import os
 import time
+from datetime import datetime
 
 from .db import ro_open
 
-BATCH = 2000
-PROGRESS_EVERY = 5000
-UNKNOWN = "(unknown)"
+from .collector_utils import (BATCH, MAX_RECORD, PROGRESS_EVERY, UNKNOWN,
+                              SchemaError, ScanStats, day_of, hour_of, minute_of)
 
 # Canonical counter order everywhere: (input, output, cache_read,
 # cache_write, reasoning).
@@ -34,51 +36,6 @@ OPENCODE_TABLES = ("session_v2", "session")
 OPENCODE_NEED = ["id", "model", "tokens_input", "tokens_output",
                  "tokens_cache_read", "tokens_cache_write", "tokens_reasoning",
                  "time_created", "time_updated"]
-
-
-class SchemaError(Exception):
-    """Source DB lacks the tables/columns TokenLens accounts from."""
-
-
-class ScanStats:
-    def __init__(self):
-        self.rows = 0
-        self.anomalies = {}
-        self.notes = None
-
-    def bump(self, name, n=1):
-        self.anomalies[name] = self.anomalies.get(name, 0) + n
-
-    @property
-    def anomaly_text(self):
-        return ", ".join(f"{k}={v}" for k, v in sorted(self.anomalies.items()))
-
-
-def day_of(epoch, ms=False):
-    """Local calendar day for an epoch timestamp (seconds, or millis if ms)."""
-    if epoch is None:
-        return time.strftime("%Y-%m-%d", time.localtime())
-    ts = float(epoch) / 1000.0 if ms else float(epoch)
-    return time.strftime("%Y-%m-%d", time.localtime(ts))
-
-
-def hour_of(epoch, ms=False):
-    """Local hour bucket 'YYYY-MM-DDTHH' for an epoch (seconds or millis).
-    Same clock as day_of — buckets never straddle timezones."""
-    if epoch is None:
-        return time.strftime("%Y-%m-%dT%H", time.localtime())
-    ts = float(epoch) / 1000.0 if ms else float(epoch)
-    return time.strftime("%Y-%m-%dT%H", time.localtime(ts))
-
-
-def minute_of(epoch, ms=False):
-    """Local minute bucket 'YYYY-MM-DDTHH:MM' for an epoch (seconds or
-    millis). Same clock as hour_of — the actual last-60-minutes burn is a
-    SUM over these buckets, never an extrapolation."""
-    if epoch is None:
-        return time.strftime("%Y-%m-%dT%H:%M", time.localtime())
-    ts = float(epoch) / 1000.0 if ms else float(epoch)
-    return time.strftime("%Y-%m-%dT%H:%M", time.localtime(ts))
 
 
 def _ints(values):
@@ -113,6 +70,17 @@ def _columns(con, table):
 
 def check_schema(agent, path):
     """(ok, detail, counts) — doctor support. Read-only."""
+    if agent in ('gemini', 'qwen', 'pi', 'goose', 'sdk'):
+        from importlib import import_module
+        module = import_module('.usage_import' if agent == 'sdk' else '.' + agent, __package__)
+        return module.check(path)
+    if agent in ('continue', 'cline', 'roo'):
+        from . import editors
+        return editors.check(agent, path)
+    if agent == "claude":  # transcript files, not SQLite
+        return _check_transcript(path)
+    if agent == "deepseek":
+        return _check_dsh(path)
     con = ro_open(path)
     try:
         names = _table_names(con)
@@ -161,6 +129,49 @@ def check_schema(agent, path):
         return False, f"unknown agent {agent}", {}
     finally:
         con.close()
+
+
+def _check_transcript(path):
+    """Claude Code transcript: JSONL that includes usage-bearing records."""
+    with open(path, 'rb') as stream:
+        first = stream.readline(MAX_RECORD)
+        try:
+            json.loads(first)
+        except (ValueError, RecursionError):
+            return False, "not a JSONL transcript", {}
+        events = 0
+        oversized = False
+        stream.seek(0)
+        while True:
+            raw = stream.readline(MAX_RECORD)
+            if not raw:
+                break
+            if oversized or (len(raw) == MAX_RECORD and not raw.endswith(b'\n')):
+                oversized = not raw.endswith(b'\n')
+                continue
+            try:
+                row = json.loads(raw)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(row, dict) and row.get('type') == 'assistant':
+                msg = row.get('message')
+                if isinstance(msg, dict) and isinstance(msg.get('usage'), dict):
+                    events += 1
+    return True, "JSONL transcript", {"usage_events": events}
+
+
+def _check_dsh(path):
+    """Use the same limits and record validation as a real scan."""
+    events = 0
+    try:
+        for row in _dsh_records(path):
+            data = row.get('data')
+            if (row['type'] == 'assistant/message' and isinstance(data, dict)
+                    and isinstance(data.get('usage'), dict)):
+                events += 1
+    except SchemaError as exc:
+        return False, str(exc), {}
+    return True, "zstd session frame", {"usage_events": events}
 
 
 def _ledger_batches(cursor, agent, stats, progress):
@@ -334,3 +345,215 @@ def scan_opencode(cache, path, progress=None):
         return stats
     finally:
         con.close()
+
+
+def scan_claude(cache, path, progress=None):
+    """Claude Code transcript: per-request usage on 'assistant' lines.
+
+    message.usage counters: input_tokens is NET (excludes cache read and
+    creation); cache_read_input_tokens -> cache_read; cache_creation_input_tokens
+    -> cache_write (some proxies emit claude_cache_creation_1_h_tokens +
+    claude_cache_creation_5_m_tokens instead — summed). output_tokens_details
+    may carry reasoning_tokens, a subset of output that is recorded but never
+    added to the total. Stateless full re-aggregation per scan (hermes-style):
+    a transcript compaction drops the compacted days from the cache (documented).
+    """
+    stats = ScanStats()
+    agg, hours, minutes = {}, {}, {}
+    last_ts = None
+    parsed = 0
+    with open(path, 'rb') as stream:
+        oversized = False
+        while True:
+            raw = stream.readline(MAX_RECORD)
+            if not raw:
+                break
+            if oversized or (len(raw) == MAX_RECORD and not raw.endswith(b'\n')):
+                oversized = not raw.endswith(b'\n')
+                continue
+            try:
+                row = json.loads(raw)
+            except (ValueError, RecursionError):
+                if raw.endswith(b'\n'):
+                    stats.bump('invalid_json')
+                continue
+            if not isinstance(row, dict):
+                continue
+            parsed += 1
+            if row.get('type') != 'assistant':
+                continue
+            msg = row.get('message')
+            usage = msg.get('usage') if isinstance(msg, dict) else None
+            if not isinstance(usage, dict):
+                continue
+            i = usage.get('input_tokens')
+            o = usage.get('output_tokens')
+            cr = usage.get('cache_read_input_tokens')
+            one_h = usage.get('claude_cache_creation_1_h_tokens')
+            five_m = usage.get('claude_cache_creation_5_m_tokens')
+            if one_h is not None or five_m is not None:
+                # Proxy adapters report granular cache buckets; some carry a
+                # zeroed cache_creation_input_tokens alongside them.
+                cw = (one_h or 0) + (five_m or 0)
+            else:
+                cw = usage.get('cache_creation_input_tokens')
+            details = usage.get('output_tokens_details')
+            r = details.get('reasoning_tokens') if isinstance(details, dict) else 0
+            i, o, cr, cw, r = _ints((i, o, cr, cw, r))
+            if min(i, o, cr, cw, r) < 0:
+                stats.bump('negative_counters')
+                i, o, cr, cw, r = (max(0, n) for n in (i, o, cr, cw, r))
+            total = i + o + cr + cw
+            if not total:
+                continue
+            stamp = row.get('timestamp')
+            try:
+                parsed_ts = datetime.fromisoformat(str(stamp).replace('Z', '+00:00'))
+                epoch = parsed_ts.timestamp()
+                minute = minute_of(epoch)
+                day = minute[:10]
+            except (ValueError, TypeError, OverflowError, OSError):
+                stats.bump('invalid_timestamp')
+                continue  # matches codex: an untimed event is dropped
+            sid = row.get('sessionId') or row.get('session_id')
+            if not isinstance(sid, str) or not sid:
+                sid = UNKNOWN
+            model = msg.get('model') if isinstance(msg, dict) else None
+            if not isinstance(model, str) or not model:
+                model = row.get('requestedModel') or UNKNOWN
+            key = (sid, model, day)
+            values = agg.setdefault(key, [0] * 7)
+            for index, amount in enumerate((i, o, cr, cw, r, total, 1)):
+                values[index] += amount
+            for buckets, bucket in ((hours, minute[:13]), (minutes, minute)):
+                pair = buckets.setdefault(bucket, [0, 0])
+                pair[0] += total
+                pair[1] += 1
+            stats.rows += 1
+            last_ts = max(last_ts or epoch, epoch)
+    if not parsed:
+        raise SchemaError('no JSONL records in transcript')
+    cache.replace_usage('claude', path, agg, hours=hours, last_ts=last_ts,
+                        minutes=minutes)
+    return stats
+
+
+DSH_MAX_COMPRESSED = 32 * 1024 * 1024
+
+
+def _load_zstd():
+    """Load a streaming reader only when a Harness file is present."""
+    try:
+        from compression import zstd
+    except ImportError:
+        try:
+            import zstandard as zstd
+        except ImportError:
+            raise SchemaError('zstd support required for DeepSeek Harness '
+                              '(Python 3.14+ compression.zstd or the '
+                              'zstandard package)') from None
+    return zstd
+
+
+def _dsh_records(path):
+    """Reject invalid snapshots before they can replace cached history."""
+    zstd = _load_zstd()
+    with open(path, 'rb') as source:
+        size = os.fstat(source.fileno()).st_size
+        if size > DSH_MAX_COMPRESSED:
+            raise SchemaError(f'session file exceeds the zstd size limit ({size} bytes)')
+        found = False
+        try:
+            # The optional zstandard reader does not implement readline itself.
+            with io.BufferedReader(zstd.open(source, 'rb')) as stream:
+                while raw := stream.readline(MAX_RECORD + 1):
+                    if len(raw) > MAX_RECORD:
+                        raise SchemaError('session record exceeds the size limit')
+                    if not raw.strip():
+                        continue
+                    row = json.loads(raw)
+                    if not isinstance(row, dict) or not isinstance(row.get('type'), str):
+                        raise SchemaError('invalid DeepSeek session record')
+                    if row['type'] == 'request/header':
+                        data = row.get('data')
+                        if not isinstance(data, dict) or not isinstance(data.get('header'), dict):
+                            raise SchemaError('invalid DeepSeek request header')
+                    found = True
+                    yield row
+        except (zstd.ZstdError, EOFError):
+            raise SchemaError('invalid or incomplete zstd session frame') from None
+        except (ValueError, RecursionError):
+            raise SchemaError('invalid JSON in DeepSeek session') from None
+        if not found:
+            raise SchemaError('no JSONL records in session frame')
+
+
+def scan_dsh(cache, path, progress=None):
+    """DeepSeek Harness session: per-request usage on 'assistant/message' lines.
+
+    Session.vN.jsonl.zstd is a single zstd frame of JSONL, each line carrying
+    {type, seq, time (epoch ms), data}. data.usage on assistant/message lines
+    holds inputTokens (NET of cache), outputTokens, cacheReadTokens,
+    cacheWriteTokens, totalTokens. No reasoning counter exists: reasoning is
+    part of output. The model is NOT on the message: request/header.config and
+    model/selection events set the current model in seq order. Stateless full
+    re-aggregation per scan.
+    """
+    stats = ScanStats()
+    sid = os.path.basename(os.path.dirname(os.path.abspath(path)))
+    model = UNKNOWN
+    agg, hours, minutes = {}, {}, {}
+    last_ts = None
+    for row in _dsh_records(path):
+        kind = row['type']
+        data = row.get('data')
+        if isinstance(data, dict) and kind == 'assistant/message':
+            u = data.get('usage')
+            if not isinstance(u, dict):
+                continue
+            i, o, cr, cw = _ints((u.get('inputTokens'), u.get('outputTokens'),
+                                  u.get('cacheReadTokens'),
+                                  u.get('cacheWriteTokens')))
+            if min(i, o, cr, cw) < 0:
+                stats.bump('negative_counters')
+                i, o, cr, cw = (max(0, n) for n in (i, o, cr, cw))
+            total = i + o + cr + cw
+            if not total:
+                continue
+            if u.get('totalTokens') not in (None, total):
+                stats.bump('total_mismatch')
+            stamp = row.get('time')
+            try:
+                epoch = float(stamp) / 1000.0
+                minute = minute_of(stamp, ms=True)
+                day = minute[:10]
+            except (ValueError, TypeError, OverflowError):
+                stats.bump('invalid_timestamp')
+                continue
+            key = (sid, model, day)
+            values = agg.setdefault(key, [0] * 7)
+            for index, amount in enumerate((i, o, cr, cw, 0, total, 1)):
+                values[index] += amount
+            for buckets, bucket in ((hours, minute[:13]), (minutes, minute)):
+                pair = buckets.setdefault(bucket, [0, 0])
+                pair[0] += total
+                pair[1] += 1
+            stats.rows += 1
+            last_ts = max(last_ts or epoch, epoch)
+        elif kind == 'session':
+            value = row.get('id')
+            if isinstance(value, str) and value:
+                sid = value
+        elif isinstance(data, dict) and kind == 'model/selection':
+            value = data.get('model')
+            if isinstance(value, str) and value:
+                model = value
+        elif kind == 'request/header':
+            config = data['header'].get('config')
+            if isinstance(config, dict):
+                value = config.get('model')
+                if isinstance(value, str) and value:
+                    model = value
+    cache.replace_usage('deepseek', path, agg, hours=hours, last_ts=last_ts,
+                        minutes=minutes)
+    return stats

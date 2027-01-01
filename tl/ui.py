@@ -15,7 +15,7 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
-from . import dashboard
+from . import __version__, dashboard, updates
 from .dashboard import fmt, fmt_full
 from .icons import AGENT_ICONS
 from .plots import DARK, LIGHT, Activity, Timeline, composition, dot, glyph, point_label
@@ -182,6 +182,11 @@ def generated(row):
 
 def event_count(row):
     units = {'codex': ('request', 'requests'), 'zcode': ('request', 'requests'),
+             'claude': ('request', 'requests'), 'deepseek': ('request', 'requests'),
+             'gemini': ('request', 'requests'), 'qwen': ('request', 'requests'),
+             'pi': ('request', 'requests'), 'goose': ('request', 'requests'),
+             'continue': ('request', 'requests'), 'sdk': ('request', 'requests'),
+             'cline': ('record', 'records'), 'roo': ('record', 'records'),
              'hermes': ('batch', 'batches'), 'opencode': ('update', 'updates')}
     singular, plural = units.get(row['agent'], ('event', 'events'))
     count = row['events']
@@ -214,6 +219,7 @@ class DashboardWindow(Adw.ApplicationWindow):
         self.loading = self.switching_range = self.closed = False
         self.active_scan = None
         self.pending = None
+        self.update_dialog = self.update_content = self.update_request = None
         self.retry_scan_at = 0
         self.narrow = self.small = self.tiny = False
         self.stacked = self.comparing = False
@@ -299,6 +305,7 @@ class DashboardWindow(Adw.ApplicationWindow):
             'refresh': (['<Control>r', 'F5'], handler(self.reload, scan=True)),
             'copy-summary': (['<Control><Shift>c'], self._copy_summary),
             'sources': (['<Control>i'], self._sources),
+            'check-updates': ([], self._check_updates),
             'close': (['<Control>w', '<Control>q'], self.close),
             'find': (['<Control>f'], self._find),
             'previous': (['<Alt>Left'], handler(self._move, -1)),
@@ -442,6 +449,7 @@ class DashboardWindow(Adw.ApplicationWindow):
             ('Data sources', 'drive-harddisk', 'Ctrl+I', self._sources),
             ('Copy summary', 'edit-copy', '⇧ Ctrl+C', self._copy_summary),
             ('Export CSV…', 'document-save-as', '', self._export),
+            ('Check for updates…', 'software-update-available', '', self._check_updates),
         ):
             line = box(icon(sym), label(text, hexpand=True), label(shortcut, 'muted', 'caption'), gap=10)
             content.append(button(line, lambda fn=fn: (pop.popdown(), fn()), None, 'option'))
@@ -694,6 +702,10 @@ class DashboardWindow(Adw.ApplicationWindow):
 
     def _close(self, *_):
         self.closed = True
+        self.update_request = None
+        if self.update_dialog is not None:
+            self.update_dialog.force_close()
+        self.update_dialog = self.update_content = None
         # Explicitly release the popover actions and lazy factories, which
         # otherwise keep their parent widgets and the usage snapshot alive.
         self.menu.get_popover().set_child(None)
@@ -1345,6 +1357,115 @@ class DashboardWindow(Adw.ApplicationWindow):
         dialog.set_focus(toolbar.get_first_child())
         dialog.present(self)
         return dialog
+
+    def _check_updates(self):
+        if self.closed:
+            return
+        if self.update_dialog is not None:
+            self.update_dialog.present(self)
+            return
+        self.update_content = column(gap=12)
+        content = column(
+            label(f'Installed version: {__version__}', 'strong', selectable=True, wrap=True),
+            label('This check contacts GitHub only when requested. No usage data is sent.',
+                  'muted', wrap=True),
+            rule(), self.update_content, gap=12)
+        self.update_dialog = self._dialog('Check for updates', content)
+        self.update_dialog.connect('closed', handler(self._updates_closed, forward=True))
+        self._start_update_check()
+
+    def _updates_closed(self, dialog):
+        if dialog is self.update_dialog:
+            self.update_dialog = self.update_content = None
+
+    def _start_update_check(self):
+        if self.closed or self.update_content is None:
+            return
+        clear(self.update_content)
+        self.update_content.append(box(
+            Gtk.Spinner(spinning=True, valign=CENTER),
+            label('Checking latest stable release…', wrap=True), gap=10))
+        # Closing and reopening the dialog shares an in-flight check rather
+        # than creating another network request or retaining a hidden dialog.
+        if self.update_request is not None:
+            return
+        request = self.update_request = object()
+        ref = weakref.ref(self)
+        service = updates
+
+        def loaded(release, comparison, upgrade, error):
+            if (window := ref()) is not None:
+                window._updates_loaded(request, release, comparison, upgrade, error)
+            return GLib.SOURCE_REMOVE
+
+        def read():
+            release = upgrade = error = None
+            comparison = 0
+            try:
+                release = service.check()
+                comparison = release.compare_installed()
+                if comparison > 0:
+                    upgrade = service.upgrade_for(release)
+            except service.UpdateError as exc:
+                error = str(exc)
+            except Exception:
+                error = 'Could not check for updates. Please try again.'
+            GLib.idle_add(loaded, release, comparison, upgrade, error)
+
+        threading.Thread(target=read, daemon=True).start()
+
+    def _updates_loaded(self, request, release, comparison, upgrade, error):
+        if self.closed or request is not self.update_request:
+            return
+        self.update_request = None
+        content = self.update_content
+        if content is None:
+            return
+        clear(content)
+        if error:
+            content.append(label('Could not check for updates', 'section', wrap=True))
+            content.append(label(error, 'muted', wrap=True))
+            content.append(button('Retry', handler(self._start_update_check), None, 'suggested-action'))
+            content.append(button('Open Releases', handler(self._open_update_url, updates.RELEASES_URL)))
+            return
+        state = ('Update available' if comparison > 0 else 'TokenLens is up to date'
+                 if comparison == 0 else 'Your installed version is newer')
+        content.append(label(state, 'section', wrap=True))
+        content.append(label(f'Latest stable version: {release.version}', selectable=True, wrap=True))
+        if comparison < 0:
+            content.append(label('This installation is ahead of the latest stable release.', 'muted', wrap=True))
+        if upgrade is not None:
+            content.append(label(upgrade.instructions, 'muted', wrap=True))
+            content.append(button(label(upgrade.label, wrap=True),
+                                  handler(self._open_update_url, upgrade.url), None, 'suggested-action'))
+            if upgrade.command:
+                content.append(label(upgrade.command, 'monospace', selectable=True, wrap=True,
+                                     wrap_mode=Pango.WrapMode.CHAR, max_width_chars=45))
+                content.append(button('Copy command', handler(
+                    self._copy, upgrade.command, 'Update command copied')))
+        content.append(button('Release notes and checksums',
+                              handler(self._open_update_url, release.page_url)))
+
+    def _open_update_url(self, url):
+        if self.closed:
+            return
+        ref = weakref.ref(self)
+
+        def failed():
+            if (window := ref()) is not None and not window.closed:
+                window.notify_user('Could not open your browser. Try again or open GitHub Releases manually.')
+
+        def opened(launcher, result):
+            try:
+                launcher.launch_finish(result)
+            except GLib.Error:
+                failed()
+
+        try:
+            launcher = Gtk.UriLauncher.new(url)
+            launcher.launch(self, None, opened)
+        except GLib.Error:
+            failed()
 
     def _detail(self, row):
         is_session = 'session_id' in row

@@ -22,7 +22,8 @@ CROSS = 'x86_64-w64-mingw32-'
 PIXBUF = 'lib/gdk-pixbuf-2.0/2.10.0'
 LOADERS = {'libpixbufloader-ico.dll', 'libpixbufloader-png.dll', 'pixbufloader_svg.dll'}
 SOURCES = ('__init__ cache chart cli codex collectors dashboard db discover icons panel '
-           'plots report ui win32 wintray').split()
+           'plots report ui win32 wintray gemini qwen pi goose editors usage_import '
+           'collector_utils updates').split()
 
 
 def digest(path):

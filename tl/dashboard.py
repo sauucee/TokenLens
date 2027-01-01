@@ -154,10 +154,12 @@ def audit(db_path=None):
         for table, bucket in (('usage_hour', 'hour'), ('usage_minute', 'minute')):
             # Include orphaned buckets as well as missing ones. Compare by
             # source and day so equal-and-opposite errors cannot cancel out.
+            # Editor aggregates without timestamps intentionally have no
+            # hourly or minute allocation; their counters are checked above.
             mismatches = con.execute(f"""
                 SELECT COUNT(*) FROM (
                     SELECT agent,source,day FROM (
-                        SELECT agent,source,day,total FROM usage
+                        SELECT agent,source,day,total FROM usage WHERE day != '(unknown)'
                         UNION ALL
                         SELECT agent,source,substr({bucket},1,10),-total FROM {table}
                     ) GROUP BY agent,source,day HAVING SUM(total) != 0

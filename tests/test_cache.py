@@ -97,6 +97,36 @@ class TestCache(TlTest):
         self.assertEqual(len(rows), 2)
         self.assertEqual(sum(r[7] for r in rows), 50)
 
+    def test_undated_usage_is_visible_in_all_time_sessions(self):
+        self.cache.replace_usage('cline', '/a', {
+            ('old', '(unknown)', '(unknown)'): (500, 0, 0, 0, 0, 500, 1),
+            ('mixed', 'm', '(unknown)'): (200, 0, 0, 0, 0, 200, 1),
+            ('mixed', 'm', '2026-12-23'): (10, 0, 0, 0, 0, 10, 1),
+        })
+        rows = self.cache.top_sessions(10)
+        self.assertEqual([(r[1], r[3], r[4], r[-1]) for r in rows], [
+            ('old', '(unknown)', '(unknown)', 500),
+            ('mixed', '2026-12-23', '2026-12-23', 210),
+        ])
+        dated = self.cache.top_sessions(10, '2026-12-01', '2026-12-31')
+        self.assertEqual([(r[1], r[-1]) for r in dated], [('mixed', 10)])
+
+    def test_undated_usage_does_not_invent_calendar_coverage(self):
+        self.cache.replace_usage('cline', '/a', {
+            ('old', '(unknown)', '(unknown)'): (500, 0, 0, 0, 0, 500, 1),
+        })
+        self.assertEqual(self.cache.history(), [])
+        self.assertIsNone(self.cache.record_day())
+        self.assertEqual(self.cache.daily_totals_all(), [])
+        self.cache.replace_usage('roo', '/b', {
+            ('s', 'm', '(unknown)'): (999, 0, 0, 0, 0, 999, 1),
+            ('s', 'm', '2026-12-23'): (10, 0, 0, 0, 0, 10, 1),
+        })
+        self.assertEqual(self.cache.history(), [
+            ('roo', '2026-12-23', '2026-12-23', 1, 1)])
+        self.assertEqual(self.cache.record_day(), ('2026-12-23', 10))
+        self.assertEqual(self.cache.daily_totals_all(), [('2026-12-23', 10)])
+
 
 if __name__ == "__main__":
     unittest.main()

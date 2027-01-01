@@ -56,7 +56,7 @@ class TestWindows(unittest.TestCase):
 
     def test_relative_overrides_keep_the_launch_directory_across_windows_processes(self):
         paths = {'TOKENLENS_HOME': 'User [東京] #1', 'TOKENLENS_CACHE': 'data/cache.db',
-                 'LOCALAPPDATA': 'Local data'}
+                 'LOCALAPPDATA': 'Local data', 'CLAUDE_CONFIG_DIR': 'Claude [config]'}
         for command in ('scan', 'dashboard', 'tray'):
             with self.subTest(command=command), patch.dict(os.environ, paths), \
                     patch.object(sys, 'platform', 'win32'), \

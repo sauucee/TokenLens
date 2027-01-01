@@ -66,11 +66,18 @@ class TestWindowsBuild(unittest.TestCase):
                      'lib/python3.14/lib-dynload/_sqlite3.pyd', 'share/licenses/example/COPYING'):
             self.assertTrue(build.wanted(PurePosixPath(name)), name)
 
-    def test_staged_license_matches_checkout_and_keeps_dependency_notices(self):
+    def test_stage_includes_all_local_modules_license_and_dependency_notices(self):
         app = self.root / 'TokenLens'
         (app / 'runtime' / build.PIXBUF).mkdir(parents=True)
         with patch.object(build, 'trim_dlls'), patch.object(build.subprocess, 'run'):
             build.stage(app, [], '1.2.3')
+        sources = {path.name: path for path in (build.ROOT / 'tl').glob('*.py')}
+        staged = {path.name: path for path in (app / 'tl').glob('*.py')}
+        self.assertIn('updates.py', staged, 'The Windows dashboard needs its update checker module')
+        self.assertEqual(set(staged), set(sources))
+        for name, source in sources.items():
+            with self.subTest(module=name):
+                self.assertEqual(staged[name].read_bytes(), source.read_bytes())
         self.assertEqual((app / 'LICENSE.txt').read_bytes(), (build.ROOT / 'LICENSE').read_bytes())
         self.assertIn('runtime/share/licenses', (app / 'THIRD-PARTY.txt').read_text(encoding='utf-8'))
         self.assertIn(r'Delete "$INSTDIR\LICENSE.txt"', ''.join(build.manifest(app)).splitlines())

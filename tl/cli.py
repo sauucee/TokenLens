@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 
 from . import discover
 from .cache import Cache
-from .db import file_state
+from .db import directory_state, file_state
 from .report import AGENT_NAMES, daily_series, details, model_label as _model_label
 
 MARKS = {"scanned": "ok  ", "skipped": "skip", "missing": "MISS",
@@ -45,14 +45,24 @@ def _stamp(ts, fmt="%Y-%m-%d %H:%M:%S"):
     return time.strftime(fmt, time.localtime(ts)) if ts else "never"
 
 
+def _source_fingerprint(agent, path):
+    return directory_state(path) if agent in ('pi', 'sdk') else file_state(path)
+
+
 def _source_states(cache):
     """Per detected or previously scanned source: (agent, path, state, registry_row).
 
-    Check each source's own timestamp and stat fingerprint. A recent scan
-    of another source can hide an interrupted scan. Never open agent data.
+    Check each source's own scan age and file stat fingerprint. Directory
+    inventories are verified only by scan/doctor; status never walks them.
     """
     out = []
-    sources, unavailable = cache.match_sources(discover.all_sources())
+    detected = discover.all_sources(read_settings=False)
+    # Pi can configure its session root in settings.json. Status deliberately
+    # never opens that file; retain previously scanned custom roots by stat.
+    detected.extend((agent, path) for agent, path in cache.con.execute(
+        "SELECT agent, path FROM sources WHERE agent='pi'")
+        if (agent, path) not in detected and os.path.isdir(path))
+    sources, unavailable = cache.match_sources(detected)
     for agent, path in sources:
         row = cache.source_state(agent, path)
         try:
@@ -66,7 +76,7 @@ def _source_states(cache):
             state = f"scan {row[4]}"
         elif not row[2] or time.time() - row[2] > STALE_AFTER_S:
             state = "stale"
-        elif agent != "codex" and (row[0], row[1]) != (mtime, size):
+        elif agent not in ('codex', 'pi', 'sdk') and (row[0], row[1]) != (mtime, size):
             state = "changed"
         else:
             state = "fresh"
@@ -84,9 +94,10 @@ def _staleness(cache):
 
 def _scan_one(cache, agent, path, force=False, progress=None):
     """(status, detail). Agent DB read-only; only the cache is written."""
-    from .collectors import SchemaError, scan_hermes, scan_opencode, scan_zcode
+    from .collectors import (SchemaError, scan_claude, scan_dsh, scan_hermes,
+                             scan_opencode, scan_zcode)
     try:
-        mtime, size = file_state(path)
+        mtime, size = _source_fingerprint(agent, path)
     except OSError as e:
         cache.mark_source(agent, path, None, None, 0, "missing", str(e))
         return "missing", str(e)
@@ -96,6 +107,9 @@ def _scan_one(cache, agent, path, force=False, progress=None):
             prev = cache.source_state(agent, path)
             if (agent != 'codex' and not force and prev and prev[:2] == (mtime, size)
                     and prev[4] == 'ok'):
+                if agent == 'gemini':
+                    from .gemini import retire_legacy
+                    retire_legacy(cache, path)
                 cache.mark_source(agent, path, mtime, size, prev[3])
                 return 'skipped', 'unchanged'
             if agent == 'codex':
@@ -107,6 +121,17 @@ def _scan_one(cache, agent, path, force=False, progress=None):
                 stats = scan_zcode(cache, path, progress)
             elif agent == 'opencode':
                 stats = scan_opencode(cache, path, progress)
+            elif agent == 'claude':
+                stats = scan_claude(cache, path, progress)
+            elif agent == 'deepseek':
+                stats = scan_dsh(cache, path, progress)
+            elif agent in ('gemini', 'qwen', 'pi', 'goose', 'sdk'):
+                from importlib import import_module
+                module = import_module('.usage_import' if agent == 'sdk' else '.' + agent, __package__)
+                stats = module.scan(cache, path, progress)
+            elif agent in ('continue', 'cline', 'roo'):
+                from . import editors
+                stats = editors.scan(cache, agent, path, progress)
             else:
                 raise SchemaError(f'unknown agent {agent}')
             cache.mark_source(agent, path, mtime, size, stats.rows)
@@ -134,6 +159,22 @@ def _scan_one(cache, agent, path, force=False, progress=None):
 
 
 # --- commands -----------------------------------------------------------------
+def cmd_import(args):
+    from . import usage_import
+    from .collectors import SchemaError
+    directory = usage_import.root()
+    try:
+        usage_import.install(args.path, directory)
+    except SchemaError as exc:
+        print(f'Invalid usage export: {exc}', file=sys.stderr)
+        return 2
+    with closing(Cache(cache_path())) as cache:
+        sources, _ = cache.match_sources([('sdk', directory)])
+        status, detail = _scan_one(cache, *sources[0])
+    print(f'[{MARKS[status]}] sdk — {detail}')
+    return 0 if status in ('scanned', 'skipped') else 2
+
+
 def cmd_doctor(args):
     from .codex import inventory
     from .collectors import check_schema
@@ -156,7 +197,7 @@ def cmd_doctor(args):
             ok, detail, counts = False, f"open/read error: {e}", {}
         row = cache.source_state(agent, path)
         try:
-            mtime, size = file_state(path)
+            mtime, size = _source_fingerprint(agent, path)
         except OSError:
             mtime, size = None, None
         if row is None:
@@ -209,14 +250,17 @@ def cmd_scan(args):
     print(f"scanning {len(sources)} source(s)"
           + (" [force]" if args.force else "") + "…")
     counts = {k: 0 for k in MARKS}
-    for agent, path in unavailable:
-        counts['missing'] += 1
-        print(f'[MISS] {agent:<9} {_short(path)} — unavailable, kept cached history')
     for agent, path in sources:
         status, detail = _scan_one(cache, agent, path, force=args.force,
                                    progress=progress)
         counts[status] = counts.get(status, 0) + 1
         print(f"[{MARKS[status]}] {agent:<9} {_short(path)} — {detail}")
+    for agent, path in unavailable:
+        # A successful format migration can retire a superseded cache entry.
+        if cache.source_state(agent, path) is None:
+            continue
+        counts['missing'] += 1
+        print(f'[MISS] {agent:<9} {_short(path)} — unavailable, kept cached history')
     dt = time.time() - t0
     errs = counts["schema-error"] + counts["busy"] + counts["missing"]
     print(f"scan done in {dt:.1f}s — scanned={counts['scanned']}"
@@ -734,10 +778,12 @@ def _parse_args(argv):
     import argparse
     p = argparse.ArgumentParser(
         prog=CLI_NAME,
-        description="Lean local token accounting for Codex, Hermes, OpenCode and"
-                    " ZCode. Read-only against agent databases; no network;"
+        description="Local token accounting for coding agents and SDK usage exports."
+                    " Read-only against agent databases; no network;"
                     " no dollar costs.")
     sub = p.add_subparsers(dest="cmd", required=True)
+    pi = sub.add_parser('import', help='validate and import metadata-only usage JSONL')
+    pi.add_argument('path', help='version 1 usage event export')
     sub.add_parser("doctor",
                    help="paths found, schema OK/missing, row counts")
     ps = sub.add_parser("scan",
@@ -819,7 +865,7 @@ def _dispatch(args):
     if args.cmd == "audit":
         from . import dashboard
         return dashboard.audit()
-    return {"doctor": cmd_doctor, "scan": cmd_scan, "today": cmd_today,
+    return {"doctor": cmd_doctor, "scan": cmd_scan, "import": cmd_import, "today": cmd_today,
             "sessions": cmd_sessions, "status": cmd_status}[args.cmd](args)
 
 
