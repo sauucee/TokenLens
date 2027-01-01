@@ -2,7 +2,7 @@
 
 Historical audit from January 1, 2027. [PR #1: Add Claude Code and DeepSeek Harness token history][pr] was inspected at revision `3fc34cbea318ae59facd0849c506d7cca9ac67f8`, based on `2d24da569b56a03746d91f448398e7594fb106df`. The findings and reproduction below describe that pinned revision.
 
-The PR's runtime changes are now integrated into this source checkout, and both reproduced discovery omissions have been fixed: documented nested subagent transcripts are discovered, and `CLAUDE_CONFIG_DIR` is honored outside isolated homes. Added discovery and synthetic parent/subagent scan tests cover those changes. This local remediation does not resolve every accounting question listed below, imply a remote PR merge, or rebuild the released 1.1.0 binaries. See the [current integration inventory](integrations.md).
+The PR is now merged, and its runtime changes are delivered in [TokenLens 1.2.0](https://github.com/sauucee/TokenLens/releases/tag/v1.2.0). Both reproduced discovery omissions have been fixed: documented nested subagent transcripts are discovered, and `CLAUDE_CONFIG_DIR` is honored outside isolated homes. Added discovery and synthetic parent/subagent scan tests cover those changes. The accounting questions below remain validation items for additional formats and versions. See the [current integration inventory](integrations.md) for release test evidence and supported contracts.
 
 ## Reproduced discovery gaps
 

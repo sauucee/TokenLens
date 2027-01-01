@@ -1,6 +1,6 @@
 # SDK and custom usage-event imports
 
-This checkout accepts version 1 metadata-only JSONL exports from SDKs and custom
+TokenLens 1.2.0 accepts version 1 metadata-only JSONL exports from SDKs and custom
 harnesses. An application must write the export explicitly; TokenLens does not
 instrument SDKs, receive OTLP, or reconstruct usage that was never saved. The
 implementation is [tl/usage_import.py](../tl/usage_import.py).
@@ -13,8 +13,8 @@ implementation is [tl/usage_import.py](../tl/usage_import.py).
 ./tokenlens sessions --limit 20
 ```
 
-On Windows use `tokenlens-cli.exe` in a build containing this importer. The
-released 1.1.0 downloads predate this addition.
+On Windows use `tokenlens-cli.exe` from the [1.2.0 packages](https://github.com/sauucee/TokenLens/releases/tag/v1.2.0).
+Version 1.1.0 predates this importer; upgrade before importing usage.
 
 The command validates the incoming file, existing imports and their combined
 report buckets before installing a canonical copy atomically. It then scans

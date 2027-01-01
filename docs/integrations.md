@@ -1,19 +1,19 @@
 # Harness and agent integration coverage
 
-Updated January 1, 2027. This inventory distinguishes implemented collectors in this source checkout, feasible additions, and formats that still need evidence. It covers the named tools below; it is not a claim of universal support for every agent or product version. The released Windows 1.1.0 binaries have not been rebuilt with these additions.
+Updated January 1, 2027. This inventory distinguishes the collectors delivered in [TokenLens 1.2.0](https://github.com/sauucee/TokenLens/releases/tag/v1.2.0), feasible additions, and formats that still need evidence. It covers the named tools below; it is not a claim of universal support for every agent or product version.
 
-The checkout includes PR #1's Claude Code and DeepSeek collectors, fixes both reproduced Claude discovery gaps, and adds **Gemini CLI, Qwen Code, Pi, Goose, Continue, Cline, and Roo Code** collectors with the limits below. SDK/custom exporters can write the [version 1 usage-event import format](usage-import.md). No automatic framework instrumentation, OTLP receiver or authenticated usage API connector is implemented.
+TokenLens 1.2.0 includes the Claude Code and DeepSeek collectors from merged PR #1, fixes both reproduced Claude discovery gaps, and adds **Gemini CLI, Qwen Code, Pi, Goose, Continue, Cline, and Roo Code** collectors with the limits below. SDK/custom exporters can write the [version 1 usage-event import format](usage-import.md). No automatic framework instrumentation, OTLP receiver or authenticated usage API connector is implemented.
 
 ## Implemented local sources
 
-| Agent | Status in this workspace | Source and accounting boundary |
+| Agent | Status in 1.2.0 | Source and accounting boundary |
 | --- | --- | --- |
 | Codex | Implemented | `CODEX_HOME` or `~/.codex/{sessions,archived_sessions}`. Usage snapshots become deltas; inherited fork/resume usage is excluded. |
 | Hermes | Implemented | `~/.hermes/state.db` and profile databases. Usage ledger batches; input already excludes cache. |
 | OpenCode | Implemented | Databases under `~/.local/share/opencode` and `~/.config/opencode`, or `OPENCODE_DB`. Cumulative session counters become deltas; historical request times may be unavailable. |
 | ZCode | Implemented | `~/.zcode/cli/db/db.sqlite`. Request rows; subtract cache reads from gross input. |
-| Claude Code | [PR #1][pr1] integrated locally, with discovery fixes | Assistant usage in project transcript JSONL. Parent and documented nested subagent paths are discovered; `CLAUDE_CONFIG_DIR` is honored outside isolated homes. See the historical [PR review](pr-1-review.md) for remaining accounting questions. |
-| DeepSeek Harness | [PR #1][pr1] integrated locally | `~/.dsh/sessions/*/*/session.v*.jsonl.zstd`. Requires Python's `compression.zstd` or optional `zstandard`. |
+| Claude Code | Merged [PR #1][pr1], with discovery fixes | Assistant usage in project transcript JSONL. Parent and documented nested subagent paths are discovered; `CLAUDE_CONFIG_DIR` is honored outside isolated homes. See the historical [PR review](pr-1-review.md) for remaining accounting questions. |
+| DeepSeek Harness | Merged [PR #1][pr1] | `~/.dsh/sessions/*/*/session.v*.jsonl.zstd`. Requires Python's `compression.zstd` or optional `zstandard`. |
 | Gemini CLI | Implemented against pinned format | Editable JSONL replay and legacy JSON under the runtime chats directory, including subagents. Reports surviving conversation usage rather than reconstructing removed spend. [Contract](gemini-qwen-collectors.md). |
 | Qwen Code | Implemented against pinned format | `projects/*/chats/*.jsonl`; request identities, inherited forks and branch provider conventions are handled explicitly. Cache-write detail may be unavailable. [Contract](gemini-qwen-collectors.md). |
 | Pi | Implemented against pinned format | Recursive sessions directory, including custom roots and global settings. Assistant, compaction and branch-summary spend; copied fork entries deduplicated within their ancestry family. [Contract](pi-goose-collectors.md). |
@@ -23,7 +23,7 @@ The checkout includes PR #1's Claude Code and DeepSeek collectors, fixes both re
 | Roo Code | Implemented cache-free saved UI history | `ui_messages.json` with zero/absent cache counters. Nonzero cache counters reject the source because historical input conventions are indistinguishable. [Contract](editor-integrations.md). |
 | SDK/custom exports | Implemented explicit request-event import | Versioned, metadata-only JSONL imported with `tokenlens import PATH`. Exporters must emit final request counters and stable identities; framework-specific adapters are not bundled. [Schema](usage-import.md). |
 
-Implemented status comes from [discovery](../tl/discover.py), [collectors](../tl/collectors.py), [Codex collection](../tl/codex.py), the linked collector contracts and [accounting notes](../FINDINGS.md). PR #1 was inspected and integrated at `3fc34cbea318ae59facd0849c506d7cca9ac67f8`. Local integration does not change the PR's remote merge state.
+Implemented status comes from [discovery](../tl/discover.py), [collectors](../tl/collectors.py), [Codex collection](../tl/codex.py), the linked collector contracts and [accounting notes](../FINDINGS.md). PR #1 was initially inspected at `3fc34cbea318ae59facd0849c506d7cca9ac67f8`; it is now merged and delivered with the fixes and additions in TokenLens 1.2.0.
 
 ## CLI and harness evidence and candidates
 
@@ -62,7 +62,7 @@ The first four rows document the evidence behind implemented collectors; the rem
 
 ## SDKs and agent frameworks
 
-These surfaces expose runtime usage. They require an application exporter, callback or wrapper; none is evidence of a universal pre-existing local usage file. This checkout accepts explicit [version 1 request-event exports](usage-import.md), but ships no framework-specific adapters or telemetry receiver. Export one final request event per stable identity; adapters must decompose any cumulative run snapshots before importing.
+These surfaces expose runtime usage. They require an application exporter, callback or wrapper; none is evidence of a universal pre-existing local usage file. TokenLens 1.2.0 accepts explicit [version 1 request-event exports](usage-import.md), but ships no framework-specific adapters or telemetry receiver. Export one final request event per stable identity; adapters must decompose any cumulative run snapshots before importing.
 
 | Framework | Verified usage surface | Adapter requirements |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ These surfaces expose runtime usage. They require an application exporter, callb
 
 ## Delivered scope and remaining work
 
-PR #1 is integrated locally with explicit Claude parent/subagent discovery and configuration-root isolation fixes. Gemini, Qwen, Pi, Goose, Continue, classic Cline and cache-free Roo collectors are wired through discovery, diagnostics, scans, reporting and packaging. Version 1 usage imports provide the explicit SDK/custom-export route.
+PR #1 is merged and delivered in TokenLens 1.2.0 with explicit Claude parent/subagent discovery and configuration-root isolation fixes. Gemini, Qwen, Pi, Goose, Continue, classic Cline and cache-free Roo collectors are wired through discovery, diagnostics, scans, reporting and packaging. Version 1 usage imports provide the explicit SDK/custom-export route.
 
 Remaining work requires new evidence or a separate integration: Claude transcript accounting across additional versions and retained copies; trustworthy version provenance for cached Roo histories; Cline SDK storage; Kimi, Crush, OpenHands, Zed and Copilot CLI schemas; Aider's potentially estimated counters; framework exporters; an OTLP adapter; and authenticated connectors for Amp, Cursor and Augment. None of those capabilities is implied by the implemented parsers.
 
@@ -96,7 +96,7 @@ For a new local collector, wire discovery and missing-source diagnostics, schema
 
 The original PR's Python suite ran in an isolated copy: **246 tests, 42 skipped, no failures**. See the [PR review](pr-1-review.md) for that historical reproduction and test scope.
 
-The reviewed checkout's suite completed with **362 tests run, 42 skipped, no failures** in an isolated delivery checkout. Compilation and whitespace checks passed. Another **37 GTK dashboard tests passed** on a private Broadway display. The remaining window-enlargement test requires more than Broadway's 1,024-pixel display width and fails identically on the pinned original PR. [Earlier Linux CI passed the full GUI suite under Xvfb](https://github.com/sauucee/TokenLens/actions/runs/53161153901). Earlier Windows CI also [built the packages](https://github.com/sauucee/TokenLens/actions/runs/53161153905/job/164622246743) and [passed installer, portable dashboard/tray and MSIX smoke tests](https://github.com/sauucee/TokenLens/actions/runs/53161153905/job/164622859645). New collector tests use synthetic fixtures; the linked contracts document their scope. Live editor installations and native Windows/macOS filesystems were not exercised locally for these additions.
+The 1.2.0 suite completed locally with **393 tests run, 50 skipped, no failures**. [The tagged Linux CI run passed with GTK dashboard tests under Xvfb](https://github.com/sauucee/TokenLens/actions/runs/53185135639): **393 tests run, 4 skipped, no failures**. The [tagged Windows release run passed](https://github.com/sauucee/TokenLens/actions/runs/53185135640), including Python 3.11 and 3.14 tests, package builds, installer, portable dashboard/tray and MSIX tests, and build attestations. New collector tests use synthetic fixtures; the linked contracts document their scope. Live editor installations and native Windows/macOS filesystems were not exercised locally for these additions.
 
 Pinned source links identify inspected formats, not compatibility guarantees for every installed version. OpenHands, Aider, Copilot SDK and other future candidates below point to mutable branches; pin their deployed format and obtain fixtures before implementation. No authenticated usage APIs or personal agent histories were used for this inventory.
 

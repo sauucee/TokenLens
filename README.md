@@ -1,10 +1,10 @@
 # TokenLens
 
-Track token usage across coding agents on your own computer. This source checkout reads Codex, Hermes, OpenCode, ZCode, Claude Code, DeepSeek Harness, Gemini CLI, Qwen Code, Pi, Goose, Continue, and supported Cline and Roo Code histories. See which models and sessions account for the most tokens, compare date ranges and export a CSV. Local collectors need no API key or account sign-in.
+Track token usage across coding agents on your own computer. TokenLens reads Codex, Hermes, OpenCode, ZCode, Claude Code, DeepSeek Harness, Gemini CLI, Qwen Code, Pi, Goose, Continue, and supported Cline and Roo Code histories. See which models and sessions account for the most tokens, compare date ranges and export a CSV. Local collectors need no API key or account sign-in.
 
-SDKs and custom harnesses can supply explicit [version 1 usage-event exports](docs/usage-import.md). See the [integration inventory](docs/integrations.md) for inspected formats, limits and future candidates. These additions are in the source checkout; the linked **1.1.0 downloads have not been rebuilt with them**.
+SDKs and custom harnesses can supply explicit [version 1 usage-event exports](docs/usage-import.md). See the [integration inventory](docs/integrations.md) for inspected formats, limits and future candidates. These additions and the in-app update check are included in **1.2.0**.
 
-**[Windows installer](https://github.com/sauucee/TokenLens/releases/download/v1.1.0/TokenLens-1.1.0-windows-x64-setup.exe)** · [Portable ZIP](https://github.com/sauucee/TokenLens/releases/download/v1.1.0/TokenLens-1.1.0-windows-x64.zip) · [Linux setup](#linux) · [Release notes and checksums](https://github.com/sauucee/TokenLens/releases/tag/v1.1.0)
+**[Windows installer](https://github.com/sauucee/TokenLens/releases/download/v1.2.0/TokenLens-1.2.0-windows-x64-setup.exe)** · [Portable ZIP](https://github.com/sauucee/TokenLens/releases/download/v1.2.0/TokenLens-1.2.0-windows-x64.zip) · [Linux setup](#linux) · [Release notes and checksums](https://github.com/sauucee/TokenLens/releases/tag/v1.2.0)
 
 ![TokenLens showing a 30-day usage chart, agent totals, top models and token breakdown with sample data](docs/dashboard.png)
 
@@ -12,10 +12,10 @@ SDKs and custom harnesses can supply explicit [version 1 usage-event exports](do
 
 ### Windows 10 and 11 (x64)
 
-Download one of the [Windows packages](https://github.com/sauucee/TokenLens/releases/tag/v1.1.0). Both include Python and GTK and run without administrator rights. **Version 1.1.0 is unsigned.** Windows may show an unknown publisher warning. [Check your download in PowerShell](install/windows/README.md#verify-the-packages) before opening it.
+Download one of the [Windows packages](https://github.com/sauucee/TokenLens/releases/tag/v1.2.0). Both include Python and GTK and run without administrator rights. **Version 1.2.0 is unsigned.** Windows may show an unknown publisher warning. [Check your download in PowerShell](install/windows/README.md#verify-the-packages) before opening it.
 
-- **Install for your account** by running `TokenLens-1.1.0-windows-x64-setup.exe`. Open **TokenLens** from Start. **Start tray at sign-in** is optional and off by default.
-- **Run without installing** by extracting `TokenLens-1.1.0-windows-x64.zip`. Keep the entire `TokenLens` folder together and open `TokenLens.exe`.
+- **Install for your account** by running `TokenLens-1.2.0-windows-x64-setup.exe`. Open **TokenLens** from Start. **Start tray at sign-in** is optional and off by default.
+- **Run without installing** by extracting `TokenLens-1.2.0-windows-x64.zip`. Keep the entire `TokenLens` folder together and open `TokenLens.exe`.
 
 Open **Data sources** (Ctrl+I) to see which logs TokenLens found. The dashboard scans while open. To keep scanning every three minutes after you close it, choose **Start system tray** from the dashboard menu. Right-click the tray icon for usage by agent, **Scan now** or **Quit tray**.
 
@@ -35,13 +35,13 @@ The CLI and panel feed use Python’s standard library, except that DeepSeek com
 
 ### Updates
 
-This checkout adds **Check for updates…** to the dashboard menu. Choose it to compare your installed version with the latest stable public GitHub release. It checks only when requested and sends no usage records, logs or local source paths. The dialog shows both versions and offers no downgrade when the checkout is newer than the published release.
+Choose **Check for updates…** in the dashboard menu to compare your installed version with the latest stable public GitHub release. Available starting in 1.2.0, it checks only when requested and sends no usage records, logs or local source paths. The dialog shows both versions and offers no downgrade when your copy is newer than the published release.
 
 On Windows, the download action opens your browser for the installer or portable ZIP that matches your installation. You still close the dashboard, quit the tray and run the new installer, or unpack the ZIP into a fresh folder. Your per-user history and appearance settings stay in place. Store or provider-managed copies direct you to that provider for updates. See the [Windows update steps](install/windows/README.md#update-or-remove).
 
 For a Linux Git checkout, copy the suggested command, close the dashboard, then run it in a terminal. It uses `git pull --ff-only` to update the checkout’s configured branch and reopens the dashboard. Keep the same checkout and its `.cache` directory to retain history. Resolve any local changes or Git errors before reopening with the updated code. A source copy without Git metadata directs you to the release instructions instead.
 
-The published **1.1.0 downloads do not have this menu**. Existing users need one manual upgrade to a release containing it. These source changes have not yet been published in a new Windows release; the download links above still provide 1.1.0. TokenLens does not replace its own files or install updates automatically.
+The **1.1.0 downloads do not have this menu**. Existing users need one manual upgrade using the 1.2.0 downloads above to gain it. TokenLens does not replace its own files or install updates automatically.
 
 ## Dashboard
 
@@ -159,9 +159,9 @@ The GUI tests use synthetic usage. The optional icon rebuild tool uses Pillow. S
 
 ## Code signing policy
 
-The [Windows 1.1.0 downloads](https://github.com/sauucee/TokenLens/releases/tag/v1.1.0) are unsigned. [Check your file in PowerShell](install/windows/README.md#verify-the-packages) before opening it.
+The [Windows 1.2.0 downloads](https://github.com/sauucee/TokenLens/releases/tag/v1.2.0) are unsigned. [Check your file in PowerShell](install/windows/README.md#verify-the-packages) before opening it.
 
-For newer builds, the Windows workflow records [signed build attestations](install/windows/README.md#verify-a-newer-github-build) for the installer, ZIP and checksums after the tests pass. These records let you check the source commit and workflow that produced a file. Windows uses a separate publisher signature for its trust prompts.
+The Windows workflow records [signed build attestations](install/windows/README.md#verify-a-newer-github-build) for the 1.2.0 installer, ZIP and checksums after the tests pass. These records let you check the source commit and workflow that produced a file. Windows uses a separate publisher signature for its trust prompts.
 
 ## License
 

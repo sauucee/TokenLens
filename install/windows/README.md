@@ -4,36 +4,36 @@ Use the x64 installer or portable ZIP on Windows 10 or 11. Both include the dash
 
 ## Verify the packages
 
-**Version 1.1.0 is unsigned.** Windows may show an unknown publisher warning. Open PowerShell in your download folder and paste the block for your file before running setup or extracting the ZIP. You only need the file you downloaded.
+**Version 1.2.0 is unsigned.** Windows may show an unknown publisher warning. Open PowerShell in your download folder and paste the block for your file before running setup or extracting the ZIP. You only need the file you downloaded.
 
-**[Installer](https://github.com/sauucee/TokenLens/releases/download/v1.1.0/TokenLens-1.1.0-windows-x64-setup.exe)**
+**[Installer](https://github.com/sauucee/TokenLens/releases/download/v1.2.0/TokenLens-1.2.0-windows-x64-setup.exe)**
 
 ```powershell
-if ((Get-FileHash -LiteralPath '.\TokenLens-1.1.0-windows-x64-setup.exe' -Algorithm SHA256 -ErrorAction Stop).Hash -ne
-    'fa3671db8d8336609a16cdbb152774f9dac1e4ab50e7f3af7cf02559374cfcdf') {
+if ((Get-FileHash -LiteralPath '.\TokenLens-1.2.0-windows-x64-setup.exe' -Algorithm SHA256 -ErrorAction Stop).Hash -ne
+    '6b63d4e6131979fc5bd3f38cde12569f0305193fb5dec387f9f710a701ac3cbf') {
     throw 'Installer checksum mismatch. Do not open this file.'
 } else {
-    'Installer matches TokenLens 1.1.0.'
+    'Installer matches TokenLens 1.2.0.'
 }
 ```
 
-**[Portable ZIP](https://github.com/sauucee/TokenLens/releases/download/v1.1.0/TokenLens-1.1.0-windows-x64.zip)**
+**[Portable ZIP](https://github.com/sauucee/TokenLens/releases/download/v1.2.0/TokenLens-1.2.0-windows-x64.zip)**
 
 ```powershell
-if ((Get-FileHash -LiteralPath '.\TokenLens-1.1.0-windows-x64.zip' -Algorithm SHA256 -ErrorAction Stop).Hash -ne
-    '4e15a4fa69bc69da1d27694a75d0aea33b146f4658b52ccf33cf05cd6aea6ec8') {
+if ((Get-FileHash -LiteralPath '.\TokenLens-1.2.0-windows-x64.zip' -Algorithm SHA256 -ErrorAction Stop).Hash -ne
+    '0abd641c0adafa86ba5f0c36823d6907a614de6522d59aebd1d82e0e27d5350b') {
     throw 'ZIP checksum mismatch. Do not extract this file.'
 } else {
-    'ZIP matches TokenLens 1.1.0.'
+    'ZIP matches TokenLens 1.2.0.'
 }
 ```
 
-If the check fails, stop and download a fresh copy from the [1.1.0 release](https://github.com/sauucee/TokenLens/releases/tag/v1.1.0). A match confirms the file has the same SHA-256 hash as the [original Windows build](https://github.com/sauucee/TokenLens/actions/runs/52153194717). It cannot verify the publisher’s identity. The same hashes are in [SHA256SUMS](https://github.com/sauucee/TokenLens/releases/download/v1.1.0/SHA256SUMS).
+If the check fails, stop and download a fresh copy from the [1.2.0 release](https://github.com/sauucee/TokenLens/releases/tag/v1.2.0). A match confirms the file has the same SHA-256 hash as the [original Windows build](https://github.com/sauucee/TokenLens/actions/runs/53185135640). It cannot verify the publisher’s identity. The same hashes are in [SHA256SUMS](https://github.com/sauucee/TokenLens/releases/download/v1.2.0/SHA256SUMS).
 
 ## Install or unpack
 
-- **Installer** — Run `TokenLens-1.1.0-windows-x64-setup.exe`. Setup installs to `%LOCALAPPDATA%\Programs\TokenLens` for the current user and adds **TokenLens** and **TokenLens Tray** to Start. Select **Start tray at sign-in** if you want background scans after signing in. This option starts off unchecked.
-- **Portable ZIP** — Extract `TokenLens-1.1.0-windows-x64.zip` into a fresh folder. Open `TokenLens\TokenLens.exe`. Keep `runtime` and the other files beside the executables. The portable package uses the same per-user data folder as the installer.
+- **Installer** — Run `TokenLens-1.2.0-windows-x64-setup.exe`. Setup installs to `%LOCALAPPDATA%\Programs\TokenLens` for the current user and adds **TokenLens** and **TokenLens Tray** to Start. Select **Start tray at sign-in** if you want background scans after signing in. This option starts off unchecked.
+- **Portable ZIP** — Extract `TokenLens-1.2.0-windows-x64.zip` into a fresh folder. Open `TokenLens\TokenLens.exe`. Keep `runtime` and the other files beside the executables. The portable package uses the same per-user data folder as the installer.
 
 Open **Data sources** (Ctrl+I) to review detected sources and the last scan. The dashboard checks for changes while open. For usage in the notification area, choose **Start system tray** in its menu. Click the icon to open the dashboard. Right-click for today's usage, the last seven or 30 days, individual agents and **Scan now**. Selecting a period or agent opens that view in the dashboard.
 
@@ -70,13 +70,13 @@ This setting applies to programs launched from that PowerShell session. For Star
 
 ## Update or remove
 
-This source checkout adds **Check for updates…** to the dashboard menu. It shows the installed version and checks the latest stable public GitHub release only when you select it. No usage records, logs or local source paths are sent. When this copy is newer than the release, it reports that instead of offering a downgrade.
+**Check for updates…** is available in the dashboard menu starting in 1.2.0. It shows the installed version and checks the latest stable public GitHub release only when you select it. No usage records, logs or local source paths are sent. When this copy is newer than the release, it reports that instead of offering a downgrade.
 
 For an installed copy, the download action opens the published installer in your browser; a portable copy opens the portable ZIP. A missing matching package directs you to the release page. TokenLens does not download in the background, replace its files or run setup for you. Store or provider-managed copies instead direct you to update through the supplying Store or provider.
 
 Close the dashboard, choose **Quit tray** and let any scan finish. Run the new installer to upgrade. Setup remembers the existing sign-in shortcut. To update a portable copy, unpack the new version into a fresh folder.
 
-The published **1.1.0 packages do not include the update menu**. Users of 1.1.0 need to download and install a newer release manually once to gain it. No new release containing this feature has been published yet; the links and checksums in this guide remain for 1.1.0. Verify a newer package against that release’s own checksums and [build attestation](#verify-a-newer-github-build), rather than the 1.1.0 hashes above.
+The **1.1.0 packages do not include the update menu**. Users of 1.1.0 need one manual upgrade using the 1.2.0 downloads above to gain it. Your per-user history and appearance settings stay in place. For future releases, verify the new package against that release’s own checksums and [build attestation](#verify-a-newer-github-build).
 
 To uninstall, open **Settings → Apps**, find **TokenLens** and choose **Uninstall**. For a portable copy, remove the unpacked folder. Both approaches keep `%LOCALAPPDATA%\TokenLens\tokenlens.db` and `%LOCALAPPDATA%\TokenLens\appearance`. The cache can contain history that is no longer available in the original logs.
 
@@ -104,8 +104,8 @@ The installer test creates and removes a real per-user installation, Start menu 
 ```powershell
 python -m pip install --only-binary=:all: Pillow
 python -m unittest discover -s tests -t .
-python tests/windows_installer.py .\dist\TokenLens-1.1.0-windows-x64-setup.exe
-Expand-Archive .\dist\TokenLens-1.1.0-windows-x64.zip -DestinationPath .\dist
+python tests/windows_installer.py .\dist\TokenLens-1.2.0-windows-x64-setup.exe
+Expand-Archive .\dist\TokenLens-1.2.0-windows-x64.zip -DestinationPath .\dist
 python tests/windows_bundle.py .\dist\TokenLens
 ```
 
@@ -113,11 +113,9 @@ The bundle test uses synthetic Codex records and a temporary profile. It opens t
 
 ## Verify a newer GitHub build
 
-The published v1.1.0 release predates build attestations. Use the [checks above](#verify-the-packages) for that release.
+The 1.2.0 downloads have build attestations. The [Windows workflow](../../.github/workflows/windows.yml) signs a record of the ZIP, installer and checksum file after the Windows tests pass for pushes to `main` or a version tag. The record links those exact bytes to the workflow, Git ref and source commit. Windows still needs a trusted publisher signature to identify the publisher of an EXE.
 
-For subsequent pushes to `main` or a version tag, the [Windows workflow](../../.github/workflows/windows.yml) signs a record of the ZIP, installer and checksum file after the Windows tests pass. The record links those exact bytes to the workflow, Git ref and source commit. Windows still needs a trusted publisher signature to identify the publisher of an EXE.
-
-To check a newer download with the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify), supply the file and the release tag you expect. For an Actions build from `main`, use `refs/heads/main` as the ref and pass `--source-digest` with the full commit ID from the run.
+To check a download with the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify), supply the file and the release tag you expect (`v1.2.0` for this release). For an Actions build from `main`, use `refs/heads/main` as the ref and pass `--source-digest` with the full commit ID from the run.
 
 ```powershell
 $file = Read-Host 'Path to the downloaded file'
